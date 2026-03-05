@@ -137,7 +137,7 @@ describe("haunt.picker.utils", function()
 		end)
 	end)
 
-	describe("jump_to_bookmark()", function()
+		describe("jump_to_bookmark()", function()
 		local bufnr1, test_file1, bufnr2, test_file2
 
 		before_each(function()
@@ -170,6 +170,20 @@ describe("haunt.picker.utils", function()
 		it("handles nil item gracefully", function()
 			local ok = pcall(utils.jump_to_bookmark, nil)
 			assert.is_true(ok)
+		end)
+
+		it("uses current line for stale picker item id", function()
+			vim.api.nvim_set_current_buf(bufnr1)
+			vim.api.nvim_win_set_cursor(0, { 2, 0 })
+			api.annotate("Tracked")
+
+			local stale_item = utils.build_picker_items(api.get_bookmarks())[1]
+			vim.api.nvim_buf_set_lines(bufnr1, 0, 0, false, { "Inserted" })
+
+			utils.jump_to_bookmark(stale_item)
+
+			local cursor = vim.api.nvim_win_get_cursor(0)
+			assert.are.equal(3, cursor[1])
 		end)
 	end)
 
@@ -224,7 +238,7 @@ describe("haunt.picker.utils", function()
 		end)
 	end)
 
-	describe("handle_edit_annotation()", function()
+		describe("handle_edit_annotation()", function()
 		local bufnr, test_file
 		local original_input
 		local close_called, reopen_called
@@ -293,6 +307,32 @@ describe("haunt.picker.utils", function()
 
 			-- Check that the annotation was updated
 			local updated_bookmarks = api.get_bookmarks()
+			assert.are.equal("Updated annotation", updated_bookmarks[1].note)
+		end)
+
+		it("updates existing bookmark when item line is stale", function()
+			vim.api.nvim_win_set_cursor(0, { 2, 0 })
+			api.annotate("Original")
+
+			local stale_item = utils.build_picker_items(api.get_bookmarks())[1]
+			vim.api.nvim_buf_set_lines(bufnr, 0, 0, false, { "Inserted" })
+
+			vim.fn.input = function()
+				return "Updated annotation"
+			end
+
+			utils.handle_edit_annotation({
+				item = stale_item,
+				close_picker = function()
+					close_called = true
+				end,
+				reopen_picker = function()
+					reopen_called = true
+				end,
+			})
+
+			local updated_bookmarks = api.get_bookmarks()
+			assert.are.equal(1, #updated_bookmarks)
 			assert.are.equal("Updated annotation", updated_bookmarks[1].note)
 		end)
 

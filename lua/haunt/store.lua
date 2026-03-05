@@ -9,6 +9,7 @@
 ---@field find_by_id fun(bookmark_id: string): Bookmark|nil, number|nil
 ---@field get_bookmark_at_line fun(filepath: string, line: number): Bookmark|nil, number|nil
 ---@field get_sorted_bookmarks_for_file fun(filepath: string): Bookmark[]
+---@field sync_bookmark_lines fun(filepath?: string): boolean
 ---@field add_bookmark fun(bookmark: Bookmark)
 ---@field remove_bookmark fun(bookmark: Bookmark): boolean
 ---@field remove_bookmark_at_index fun(index: number): Bookmark|nil
@@ -50,10 +51,95 @@ local _loaded = false
 local persistence = nil
 
 ---@private
+---@type DisplayModule|nil
+local display = nil
+
+---@private
 local function ensure_persistence()
 	if not persistence then
 		persistence = require("haunt.persistence")
 	end
+end
+
+---@private
+local function ensure_display()
+	if not display then
+		display = require("haunt.display")
+	end
+end
+
+---@private
+---@param filepath string
+---@return number|nil bufnr
+local function get_loaded_buffer(filepath)
+	local bufnr = vim.fn.bufnr(filepath)
+	if bufnr == -1 or not vim.api.nvim_buf_is_valid(bufnr) or not vim.api.nvim_buf_is_loaded(bufnr) then
+		return nil
+	end
+	return bufnr
+end
+
+---@private
+---@param bookmark Bookmark
+---@param bufnr number
+---@return boolean changed
+local function sync_bookmark_line(bookmark, bufnr)
+	if not bookmark.extmark_id then
+		return false
+	end
+
+	ensure_display()
+	---@cast display -nil
+
+	local current_line = display.get_extmark_line(bufnr, bookmark.extmark_id)
+	if not current_line or current_line == bookmark.line then
+		return false
+	end
+
+	bookmark.line = current_line
+	return true
+end
+
+---@private
+---@param filepath string
+---@return boolean changed
+local function sync_file_bookmark_lines(filepath)
+	local file_bookmarks = bookmarks_by_file[filepath]
+	if not file_bookmarks or #file_bookmarks == 0 then
+		return false
+	end
+
+	local bufnr = get_loaded_buffer(filepath)
+	if not bufnr then
+		return false
+	end
+
+	local changed = false
+	for _, bookmark in ipairs(file_bookmarks) do
+		if sync_bookmark_line(bookmark, bufnr) then
+			changed = true
+		end
+	end
+
+	if changed then
+		table.sort(file_bookmarks, function(a, b)
+			return a.line < b.line
+		end)
+	end
+
+	return changed
+end
+
+---@private
+---@return boolean changed
+local function sync_all_bookmark_lines()
+	local changed = false
+	for filepath, _ in pairs(bookmarks_by_file) do
+		if sync_file_bookmark_lines(filepath) then
+			changed = true
+		end
+	end
+	return changed
 end
 
 --- Add a bookmark to the file-based index
@@ -154,10 +240,17 @@ function M.get_bookmark_at_line(filepath, line)
 		return nil, nil
 	end
 
-	-- Search through all bookmarks for one at this file and line
-	for i, bookmark in ipairs(bookmarks) do
-		if bookmark.file == filepath and bookmark.line == line then
-			return bookmark, i
+	sync_file_bookmark_lines(filepath)
+
+	local file_bookmarks = bookmarks_by_file[filepath] or {}
+	for _, bookmark in ipairs(file_bookmarks) do
+		if bookmark.line == line then
+			for i, bm in ipairs(bookmarks) do
+				if bm.id == bookmark.id then
+					return bookmark, i
+				end
+			end
+			return bookmark, nil
 		end
 	end
 
@@ -170,7 +263,22 @@ end
 ---@return Bookmark[] bookmarks Sorted array of bookmarks for the file
 function M.get_sorted_bookmarks_for_file(filepath)
 	ensure_loaded()
+	sync_file_bookmark_lines(filepath)
 	return bookmarks_by_file[filepath] or {}
+end
+
+--- Sync bookmark line numbers with extmark positions.
+--- This keeps persisted/bookmark state aligned with live buffer edits.
+---@param filepath? string Optional file path to sync. If omitted, syncs all loaded files.
+---@return boolean changed True if any bookmark line number was updated
+function M.sync_bookmark_lines(filepath)
+	ensure_loaded()
+
+	if filepath and filepath ~= "" then
+		return sync_file_bookmark_lines(filepath)
+	end
+
+	return sync_all_bookmark_lines()
 end
 
 --- Get all bookmarks as a deep copy.
@@ -181,6 +289,7 @@ end
 ---@return Bookmark[] bookmarks Array of all bookmarks
 function M.get_bookmarks()
 	ensure_loaded()
+	sync_all_bookmark_lines()
 	return vim.deepcopy(bookmarks)
 end
 
@@ -190,6 +299,7 @@ end
 ---@return QuickfixItem[] items Quickfix items
 function M.get_quickfix_items(opts)
 	ensure_loaded()
+	sync_all_bookmark_lines()
 
 	opts = opts or {}
 
@@ -311,6 +421,7 @@ end
 function M.save()
 	ensure_persistence()
 	---@cast persistence -nil
+	sync_all_bookmark_lines()
 	local success = persistence.save_bookmarks(bookmarks)
 	return success
 end
@@ -324,6 +435,7 @@ end
 function M.save_async(callback)
 	ensure_persistence()
 	---@cast persistence -nil
+	sync_all_bookmark_lines()
 	persistence.save_bookmarks_async(bookmarks, nil, callback)
 end
 

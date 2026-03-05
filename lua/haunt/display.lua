@@ -201,11 +201,11 @@ function M.set_bookmark_mark(bufnr, bookmark)
 		return nil
 	end
 
-	-- Create extmark with right_gravity=false so it stays at the beginning of the line
-	-- even when text is inserted at the start of the line
+	-- Create extmark with right_gravity=true so the bookmark follows the original
+	-- line content when new text is inserted exactly at column 0 of that line.
 	local ok, extmark_id = pcall(vim.api.nvim_buf_set_extmark, bufnr, M.get_namespace(), line, 0, {
 		-- Track line movements automatically
-		right_gravity = false,
+		right_gravity = true,
 		-- This extmark is invisible - it's only for tracking the line position
 	})
 

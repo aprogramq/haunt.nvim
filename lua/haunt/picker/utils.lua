@@ -27,6 +27,25 @@ local api = nil
 local haunt = nil
 
 ---@private
+---@param item PickerItem
+---@return number
+local function resolve_item_line(item)
+	if not item or not item.id then
+		return item and item.line or 1
+	end
+
+	local api_module = M.get_api()
+	local bookmarks = api_module.get_bookmarks()
+	for _, bookmark in ipairs(bookmarks) do
+		if bookmark.id == item.id then
+			return bookmark.line
+		end
+	end
+
+	return item.line
+end
+
+---@private
 function M.ensure_modules()
 	if not api then
 		api = require("haunt.api")
@@ -132,6 +151,8 @@ function M.jump_to_bookmark(item)
 		return
 	end
 
+	local target_line = resolve_item_line(item)
+
 	-- Open file
 	local bufnr = vim.fn.bufnr(item.file)
 	if bufnr == -1 then
@@ -143,7 +164,7 @@ function M.jump_to_bookmark(item)
 	end
 
 	-- Go to line and center
-	vim.api.nvim_win_set_cursor(0, { item.line, 0 })
+	vim.api.nvim_win_set_cursor(0, { target_line, 0 })
 	vim.cmd("normal! zz")
 end
 
@@ -181,7 +202,9 @@ function M.handle_edit_annotation(ctx)
 	end
 
 	-- Execute annotate in the buffer context
-	M.with_buffer_context(bufnr, item.line, function()
+	local target_line = resolve_item_line(item)
+
+	M.with_buffer_context(bufnr, target_line, function()
 		api_module.annotate(annotation)
 	end)
 

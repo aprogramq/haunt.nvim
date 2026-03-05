@@ -208,6 +208,17 @@ describe("haunt.display", function()
 			assert.are.equal(3, line)
 		end)
 
+		it("tracks line movement when inserting at bookmark line start", function()
+			local bookmark = persistence.create_bookmark("test.lua", 3, "Test")
+			local extmark_id = display.set_bookmark_mark(bufnr, bookmark)
+
+			-- Insert exactly at the bookmarked line start (same extmark position)
+			vim.api.nvim_buf_set_lines(bufnr, 2, 2, false, { "Inserted Above Original" })
+
+			local line = display.get_extmark_line(bufnr, extmark_id)
+			assert.are.equal(4, line)
+		end)
+
 		it("deletes extmark successfully", function()
 			local bookmark = persistence.create_bookmark("test.lua", 3, "Test")
 			local extmark_id = display.set_bookmark_mark(bufnr, bookmark)

@@ -183,6 +183,24 @@ describe("haunt.store", function()
 			assert.are.equal("file_a", bookmark_a.id)
 			assert.are.equal("file_b", bookmark_b.id)
 		end)
+
+		it("tracks moved line via extmark position", function()
+			local bufnr, test_file = helpers.create_test_buffer({ "first", "target", "third" })
+			local display = require("haunt.display")
+
+			local bookmark = { file = test_file, line = 2, id = "tracked" }
+			bookmark.extmark_id = display.set_bookmark_mark(bufnr, bookmark)
+			store.add_bookmark(bookmark)
+
+			vim.api.nvim_buf_set_lines(bufnr, 0, 0, false, { "inserted" })
+
+			local moved = store.get_bookmark_at_line(test_file, 3)
+			assert.is_not_nil(moved)
+			assert.are.equal("tracked", moved.id)
+			assert.are.equal(3, moved.line)
+
+			helpers.cleanup_buffer(bufnr, test_file)
+		end)
 	end)
 
 	describe("get_sorted_bookmarks_for_file", function()
@@ -286,6 +304,22 @@ describe("haunt.store", function()
 			assert.is_table(bookmarks)
 			assert.are.equal(0, #bookmarks)
 		end)
+
+		it("returns synced line from extmark", function()
+			local bufnr, test_file = helpers.create_test_buffer({ "first", "target", "third" })
+			local display = require("haunt.display")
+
+			local bookmark = { file = test_file, line = 2, id = "get_synced" }
+			bookmark.extmark_id = display.set_bookmark_mark(bufnr, bookmark)
+			store.add_bookmark(bookmark)
+
+			vim.api.nvim_buf_set_lines(bufnr, 0, 0, false, { "inserted" })
+
+			local bookmarks = store.get_bookmarks()
+			assert.are.equal(3, bookmarks[1].line)
+
+			helpers.cleanup_buffer(bufnr, test_file)
+		end)
 	end)
 
 	describe("get_all_raw", function()
@@ -330,6 +364,23 @@ describe("haunt.store", function()
 
 			assert.is_not_nil(mock_persistence.saved_bookmarks)
 			assert.are.equal(2, #mock_persistence.saved_bookmarks)
+		end)
+
+		it("syncs moved lines before persisting", function()
+			local bufnr, test_file = helpers.create_test_buffer({ "first", "target", "third" })
+			local display = require("haunt.display")
+
+			local bookmark = { file = test_file, line = 2, id = "sync_before_save" }
+			bookmark.extmark_id = display.set_bookmark_mark(bufnr, bookmark)
+			store.add_bookmark(bookmark)
+
+			vim.api.nvim_buf_set_lines(bufnr, 0, 0, false, { "inserted" })
+			store.save()
+
+			assert.is_not_nil(mock_persistence.saved_bookmarks)
+			assert.are.equal(3, mock_persistence.saved_bookmarks[1].line)
+
+			helpers.cleanup_buffer(bufnr, test_file)
 		end)
 	end)
 
